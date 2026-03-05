@@ -38,48 +38,82 @@ if (req.method === 'OPTIONS') {
     // Convert uploaded image to Base64
     const base64Image = await convertImageToBase64(file.filepath);
 
-    // OpenAI API call
-    const OPENAI_KEY = process.env.OPENAI_API_KEY;
-    if (!OPENAI_KEY) {
+    // Gemini API call
+    const GEMINI_KEY = process.env.GEMINI_KEY;
+    if (!GEMINI_KEY) {
       return res.status(500).json({ error: "Missing server configuration" });
     }
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${GEMINI_KEY}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${OPENAI_KEY}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o",
-        messages: [
+        contents: [
           {
             role: "user",
-            content: [
+            parts: [
               {
-                type: "text",
-                text: `Analyze this bill/receipt image and extract the following information in JSON format:
-{
-  "total": <total bill amount as number>,
-  "items": [{"name": "<item name>", "price": <price as number>}],
-  "tax": <tax amount as number, or 0 if not present>,
-  "serviceFee": <service fee/charge as number, or 0 if not present>,
-  "tips": <tips amount as number, or 0 if not present>,
-  "discount": <discount amount as number, or 0 if not present>
-}
-
-Extract all line items from the bill. If you cannot determine exact values, use 0. Return ONLY the JSON object, no other text.`,
+                text: "Analyze this bill/receipt image and extract the following information.",
               },
               {
-                type: "image_url",
-                image_url: {
-                  url: `data:image/jpeg;base64,${base64Image}`,
+                inlineData: {
+                  mimeType: "image/jpeg",
+                  data: base64Image,
                 },
               },
             ],
           },
         ],
-        max_tokens: 1000,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: {
+            type: "object",
+            properties: {
+              total: {
+                type: "number",
+                description: "Total bill amount"
+              },
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    name: {
+                      type: "string",
+                      description: "Item name"
+                    },
+                    price: {
+                      type: "number",
+                      description: "Item price"
+                    }
+                  },
+                  required: ["name", "price"]
+                },
+                description: "List of line items from the bill"
+              },
+              tax: {
+                type: "number",
+                description: "Tax amount (0 if not present)"
+              },
+              serviceFee: {
+                type: "number",
+                description: "Service fee or charge (0 if not present)"
+              },
+              tips: {
+                type: "number",
+                description: "Tips amount (0 if not present)"
+              },
+              discount: {
+                type: "number",
+                description: "Discount amount (0 if not present)"
+              }
+            },
+            required: ["total", "items", "tax", "serviceFee", "tips", "discount"]
+          },
+          maxOutputTokens: 10000,
+        },
       }),
     });
 
@@ -89,15 +123,10 @@ Extract all line items from the bill. If you cannot determine exact values, use 
     }
 
     const data = await response.json();
-    const content = data.choices[0].message.content;
+    const content = data.candidates[0].content.parts[0].text;
 
-    // Extract JSON from GPT response
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error("Could not parse bill data from image");
-    }
-
-    const billData = JSON.parse(jsonMatch[0]);
+    // Parse the structured JSON response (guaranteed to be valid JSON)
+    const billData = JSON.parse(content);
     console.log("Successfully parsed bill:", { billData });
     res.status(200).json({
       success: true,

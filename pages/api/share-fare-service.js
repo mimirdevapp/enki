@@ -67,6 +67,10 @@ if (req.method === 'OPTIONS') {
           },
         ],
         generationConfig: {
+          temperature: 0,
+          thinkingConfig: {
+    thinkingLevel: "minimal",
+          },
           responseMimeType: "application/json",
           responseJsonSchema: {
             type: "object",
